@@ -157,9 +157,17 @@ app.post('/refresh_token', async function(req, res) {
   }
 });
 
-app.listen(port, listen_host, function() {
+var server = app.listen(port, listen_host, function() {
   console.log('Listening on ' + listen_host + ':' + port);
 }).on('error', function(err) {
   console.error('Error in server setup: ' + err.message);
   process.exit(1);
+});
+
+// As PID 1 in a container Node has no default signal handlers, so stop explicitly
+['SIGTERM', 'SIGINT'].forEach(function(signal) {
+  process.on(signal, function() {
+    server.close(function() { process.exit(0); });
+    setTimeout(function() { process.exit(0); }, 5000).unref();
+  });
 });

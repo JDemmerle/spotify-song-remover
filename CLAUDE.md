@@ -4,21 +4,26 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Overview
 
-Small web app: one button removes the currently playing Spotify track from the playlist it is playing from, then skips to the next track. No build step, no tests, no linter. Requires Node.js >= 18 (uses native `fetch`).
+Small web app: one button removes the currently playing Spotify track from the playlist it is playing from, then skips to the next track. No build step, no tests, no linter. Runs in a Docker container (`node:24-alpine`); without Docker it needs Node.js >= 18 (uses native `fetch`).
 
 ## Commands
 
 ```bash
+cp .env.example .env            # fill in SPOTIFY_CLIENT_ID / SPOTIFY_CLIENT_SECRET
+docker compose up -d --build    # serves on 127.0.0.1:8888
+
+# without Docker:
 npm install
-SPOTIFY_CLIENT_ID=xxx SPOTIFY_CLIENT_SECRET=xxx npm start   # serves on 127.0.0.1:8888
+SPOTIFY_CLIENT_ID=xxx SPOTIFY_CLIENT_SECRET=xxx npm start
 ```
 
 Environment variables (read in `app.js`):
 - `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET` — from https://developer.spotify.com/dashboard (required, server exits without them)
 - `SPOTIFY_REDIRECT_URL` — defaults to `http://127.0.0.1:8888/callback`; must match the Spotify dashboard. Spotify rejects `localhost`; only HTTPS or loopback IPs are allowed. An `https://` value also enables HSTS and `upgrade-insecure-requests`.
-- `LISTEN_HOST` — bind IP, defaults to `127.0.0.1`. Port 8888 is hardcoded.
+- `LISTEN_HOST` — bind IP, defaults to `127.0.0.1`; the `Dockerfile` sets `0.0.0.0`. Port 8888 is hardcoded.
+- `HOST_BIND` / `HOST_PORT` — only used by `compose.yaml` for the published port (default `127.0.0.1:8888`).
 
-Production runs as a systemd service behind an Apache reverse proxy (TLS); full config examples are in `README.md`.
+Production runs the container (`compose.yaml`: read-only FS, `cap_drop: ALL`, `no-new-privileges`, `init`, health check) behind a TLS reverse proxy; see `README.md`. `app.js` handles SIGTERM/SIGINT itself because Node as PID 1 has no default handlers.
 
 ## Architecture
 

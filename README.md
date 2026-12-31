@@ -10,74 +10,63 @@ Songs can only be removed from playlists you own (or collaborate on). Spotify-ge
 
 ## Requirements
 
-- Node.js 18 or newer
-- Spotify Premium (required by Spotify for skipping songs via the Web API)
+- Docker with the Compose plugin (`docker compose`)
+- Spotify Premium for every user (Spotify requires it for skipping songs via the Web API) and for the owner of the Spotify app
 - A Spotify app from https://developer.spotify.com/dashboard. Register these redirect URIs in its settings:
-  - `http://127.0.0.1:8888/callback` for local development (Spotify no longer accepts `localhost`)
+  - `http://127.0.0.1:8888/callback` for local use (Spotify no longer accepts `localhost`)
   - `https://example.com/callback` for production (your own domain)
 
-  While the Spotify app is in development mode, every Spotify account that wants to log in has to be added under *User Management*.
-
-## Installation
-
-```bash
-npm install
-```
+  New Spotify apps start in the *Personal* tier (formerly *Development Mode*): only accounts added under *User Management* can log in, at most five.
 
 ## Configuration
+
+Copy the example file and fill in your values:
+
+```bash
+cp .env.example .env
+chmod 600 .env
+```
 
 | Variable | Required | Default | Description |
 |---|---|---|---|
 | `SPOTIFY_CLIENT_ID` | yes | – | Client ID of your Spotify app |
 | `SPOTIFY_CLIENT_SECRET` | yes | – | Client secret of your Spotify app |
 | `SPOTIFY_REDIRECT_URL` | no | `http://127.0.0.1:8888/callback` | Must match a redirect URI of the Spotify app. An `https://` URL also enables HSTS. |
-| `LISTEN_HOST` | no | `127.0.0.1` | IP the server binds to. The port is always `8888`. |
+| `HOST_BIND` | no | `127.0.0.1` | Host IP the container port is published on. Use `0.0.0.0` only if the reverse proxy runs on another machine. |
+| `HOST_PORT` | no | `8888` | Host port the container port is published on. |
 
-## Development
+`.env` contains the client secret and is excluded from git and from the Docker image.
+
+## Running
 
 ```bash
-SPOTIFY_CLIENT_ID=xxxxxx SPOTIFY_CLIENT_SECRET=xxxxxx npm start
+docker compose up -d --build
 ```
 
-Then open http://127.0.0.1:8888.
+Then open http://127.0.0.1:8888. The container restarts automatically (`restart: unless-stopped`), also after a reboot as long as the Docker service is enabled.
 
-## Production (systemd + reverse proxy)
-
-Create a system user that runs the application, in this example `spotify-song-remover`, and clone the repository into its home directory.
-
-Create a systemd service, e.g. `/etc/systemd/system/spotify-song-remover.service`:
-```ini
-[Unit]
-Description=Spotify song remover
-Documentation=https://github.com/JDemmerle/spotify-song-remover/blob/main/README.md
-After=network.target
-
-[Service]
-Environment="SPOTIFY_CLIENT_ID=XXXXX"
-Environment="SPOTIFY_CLIENT_SECRET=XXXXX"
-Environment="SPOTIFY_REDIRECT_URL=https://example.com/callback"
-Type=simple
-User=spotify-song-remover
-Group=spotify-song-remover
-WorkingDirectory=/home/spotify-song-remover/spotify-song-remover
-ExecStart=/usr/bin/node /home/spotify-song-remover/spotify-song-remover/app.js
-Restart=on-failure
-NoNewPrivileges=true
-PrivateTmp=true
-ProtectSystem=strict
-ProtectHome=read-only
-
-[Install]
-WantedBy=multi-user.target
-```
-
-Since the unit file contains the client secret, make it readable for root only (`chmod 600`). Then enable it:
+Useful commands:
 ```bash
-systemctl daemon-reload
-systemctl enable --now spotify-song-remover
+docker compose logs -f    # show logs
+docker compose ps         # status incl. health check
+docker compose down       # stop and remove the container
 ```
 
-Set up a reverse proxy to serve the application via HTTPS on your own domain. Example for Apache 2.4:
+The container runs as an unprivileged user with a read-only file system, all capabilities dropped and `no-new-privileges`.
+
+### Without Compose
+
+```bash
+docker build -t spotify-song-remover .
+docker run -d --name spotify-song-remover --restart unless-stopped --init \
+  --env-file .env -p 127.0.0.1:8888:8888 \
+  --read-only --cap-drop ALL --security-opt no-new-privileges:true \
+  spotify-song-remover
+```
+
+## Production (reverse proxy)
+
+The container only speaks plain HTTP on `127.0.0.1:8888`. Put a reverse proxy with TLS in front of it and set `SPOTIFY_REDIRECT_URL=https://example.com/callback` in `.env`. Example for Apache 2.4:
 ```apache
 <VirtualHost *:80>
         ServerName      example.com
@@ -102,16 +91,17 @@ Set up a reverse proxy to serve the application via HTTPS on your own domain. Ex
 </VirtualHost>
 ```
 
+If the reverse proxy itself runs as a container, you can instead put both into a shared Docker network, remove the `ports:` section from `compose.yaml` and let the proxy connect to `http://spotify-song-remover:8888`.
+
 ### Updating
 
 ```bash
 git pull
-npm install
-systemctl restart spotify-song-remover
+docker compose up -d --build
 ```
 
-Changes that only touch files in `public/` need no restart, reloading the page is enough.
+Every change (including files in `public/`) requires rebuilding the image.
 
 ## How it works
 
-The Node.js backend (`app.js`) only handles the Spotify login (OAuth2 Authorization Code flow), so the client secret never leaves the server. The page in `public/` then calls the Spotify Web API directly from the browser. The access token is only kept in memory and the refresh token in the browser's `sessionStorage`, so you have to log in again after closing the tab.
+The Node.js backend (`app.js`, running in the container) only handles the Spotify login (OAuth2 Authorization Code flow), so the client secret never leaves the server. The page in `public/` then calls the Spotify Web API directly from the browser. The access token is only kept in memory and the refresh token in the browser's `sessionStorage`, so you have to log in again after closing the tab.

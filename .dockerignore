@@ -1,0 +1,10 @@
+.git
+.gitignore
+.dockerignore
+.env
+.env.*
+node_modules
+npm-debug.log
+Dockerfile
+compose.yaml
+*.md

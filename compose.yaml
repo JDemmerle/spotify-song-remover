@@ -1,0 +1,17 @@
+services:
+  spotify-song-remover:
+    build: .
+    image: spotify-song-remover:latest
+    container_name: spotify-song-remover
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      # Only reachable from the host itself; the reverse proxy connects here.
+      # Set HOST_BIND=0.0.0.0 in .env if the proxy runs on a different machine.
+      - "${HOST_BIND:-127.0.0.1}:${HOST_PORT:-8888}:8888"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    init: true
